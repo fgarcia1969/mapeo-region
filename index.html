@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Locales de La Araucanía</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f7;color:#1d2330;display:flex;flex-direction:column;overflow:hidden}
+header{background:#1f3a5f;color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+header h1{font-size:16px;margin:0}
+.tabs{display:flex;gap:6px}
+.tab{font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid #fff6;background:transparent;color:#fff;cursor:pointer}
+.tab.on{background:#fff;color:#1f3a5f}
+.bar{padding:8px 10px;background:#fff;border-bottom:1px solid #e2e5ea;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bar input,.bar select{font-size:15px;padding:8px;border:1px solid #cfd4dc;border-radius:8px;background:#fff}
+.bar input{flex:1 1 160px;min-width:0}
+.bar select{flex:0 1 180px}
+.chip{font-size:12px;padding:5px 9px;border-radius:14px;border:1px solid #cfd4dc;background:#fff;cursor:pointer;user-select:none}
+.chip.on{background:#1f3a5f;color:#fff;border-color:#1f3a5f}
+.stats{font-size:12px;color:#4a5566;padding:4px 10px;background:#fafbfc}
+#view{flex:1;position:relative;min-height:0}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#eef1f5}
+#list{position:absolute;inset:0;overflow:auto;padding:10px;display:none;gap:10px;grid-template-columns:1fr}
+@media(min-width:700px){#list{grid-template-columns:1fr 1fr}}
+@media(min-width:1100px){#list{grid-template-columns:1fr 1fr 1fr}}
+.card{background:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h3{margin:0 0 3px;font-size:14px}
+.card .meta{font-size:12px;color:#4a5566;margin:2px 0}
+.card a{font-size:12px;color:#1f3a5f;margin-right:10px}
+.tag{display:inline-block;font-size:10px;padding:2px 7px;border-radius:9px;color:#fff;margin-bottom:4px}
+.pop{position:absolute;left:10px;right:10px;bottom:10px;background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 4px 16px rgba(0,0,0,.2);display:none;max-width:460px;margin:0 auto}
+.pop .x{position:absolute;right:8px;top:6px;border:0;background:none;font-size:20px;cursor:pointer;color:#4a5566}
+.pop h3{margin:0 0 4px;font-size:15px;padding-right:24px}
+.pop .meta{font-size:13px;color:#4a5566;margin:2px 0}
+.pop a{display:inline-block;font-size:13px;margin:8px 10px 0 0;color:#1f3a5f}
+.legend{position:absolute;left:10px;top:10px;background:#fffd;border-radius:8px;padding:6px 8px;font-size:11px;line-height:1.5}
+.ctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.ctl button{width:36px;height:36px;border-radius:8px;border:1px solid #cfd4dc;background:#fff;font-size:18px;cursor:pointer}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header>
+  <h1>Locales de La Araucanía</h1>
+  <div class="tabs">
+    <button class="tab on" data-v="map">Mapa</button>
+    <button class="tab" data-v="list">Lista</button>
+  </div>
+</header>
+<div class="bar">
+  <input id="q" type="search" placeholder="Buscar nombre o dirección…" autocomplete="off">
+  <select id="comuna"></select>
+  <div id="tipos" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+</div>
+<div class="stats" id="conteo"></div>
+<div id="view">
+  <canvas id="map"></canvas>
+  <div class="legend" id="leyenda"></div>
+  <div class="ctl"><button id="zin" aria-label="Acercar">+</button><button id="zout" aria-label="Alejar">−</button><button id="zfit" aria-label="Ver región" title="Ver región">⌂</button></div>
+  <div class="pop" id="pop"><button class="x" id="popx" aria-label="Cerrar">×</button><div id="popc"></div></div>
+  <div id="list"></div>
+</div>
+<script src="data_locales.js"></script>
+<script src="data_calles_1.js"></script>
+<script src="data_calles_2.js"></script>
+<script>
+const CALLES_DATA=Object.assign({},window.CALLES_PART1,window.CALLES_PART2);
+const DATA = window.LOCALES;
+const ROADS = window.ROADS_MAIN;
+const TIPOS = ["Minimarket","Botillería","Supermercado","Cadena","Duck Market"];
+const COL = {"Minimarket":"#2e7d4f","Botillería":"#7b4fb0","Supermercado":"#c26a1b","Cadena":"#b3261e","Duck Market":"#0b7285"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sel = {tipo:new Set(TIPOS), comuna:"", q:""};
+
+// Bounds
+let minLa=1e9,maxLa=-1e9,minLo=1e9,maxLo=-1e9;
+DATA.forEach(d=>{ if(d.la==null) return; minLa=Math.min(minLa,d.la);maxLa=Math.max(maxLa,d.la);minLo=Math.min(minLo,d.lo);maxLo=Math.max(maxLo,d.lo); });
+const cLa=(minLa+maxLa)/2, cLo=(minLo+maxLo)/2;
+
+// Comuna select and type chips
+const comunas=[...new Set(DATA.map(d=>d.c))].sort((a,b)=>a.localeCompare(b,'es'));
+$("comuna").innerHTML='<option value="">Todas las comunas</option>'+comunas.map(c=>`<option>${esc(c)}</option>`).join("");
+$("tipos").innerHTML=TIPOS.map(t=>`<span class="chip on" data-t="${esc(t)}">${esc(t)}</span>`).join("");
+$("leyenda").innerHTML=TIPOS.map(t=>`<div><span class="dot" style="background:${COL[t]}"></span>${esc(t)}</div>`).join("");
+$("tipos").addEventListener("click",e=>{const t=e.target.dataset&&e.target.dataset.t;if(!t)return;
+  if(sel.tipo.has(t)){sel.tipo.delete(t);e.target.classList.remove("on");}else{sel.tipo.add(t);e.target.classList.add("on");}
+  refresh();});
+$("q").addEventListener("input",e=>{sel.q=e.target.value;refresh();});
+$("comuna").addEventListener("change",e=>{sel.comuna=e.target.value;cargarComuna(sel.comuna);refresh();});
+
+function filtrado(){
+  const q=sel.q.trim().toLowerCase();
+  return DATA.filter(d=>sel.tipo.has(d.t)&&(!sel.comuna||d.c===sel.comuna)&&(!q||(d.n+" "+d.d+" "+d.c).toLowerCase().includes(q)));
+}
+
+// ---------- CALLES POR COMUNA ----------
+const CALLES={}; const CARGANDO={};
+const slugC=c=>c.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ /g,'_');
+function cargarComuna(c){
+  if(!c) return Promise.resolve();
+  if(CALLES[c]) return Promise.resolve();
+  if(CARGANDO[c]) return CARGANDO[c];
+  CARGANDO[c]=Promise.resolve(CALLES_DATA[slugC(c)]||[]).then(lst=>{
+    CALLES[c]=lst.map(([n,hw,pts])=>{const p=[];for(let i=0;i<pts.length;i+=2)p.push(px(pts[i+1],pts[i]));return {n,hw,p};});
+    delete CARGANDO[c]; draw();
+  }).catch(()=>{ delete CARGANDO[c]; CALLES[c]=[]; });
+  return CARGANDO[c];
+}
+function comunasVisibles(){
+  const out=new Set();
+  if(sel.comuna) out.add(sel.comuna);
+  if(view.z>=4){
+    for(const d of filtrado()){
+      if(d.la==null) continue;
+      const [sx,sy]=toScreen(d.lo,d.la);
+      if(sx>=0&&sy>=0&&sx<=W&&sy<=H) out.add(d.c);
+      if(out.size>=8) break;
+    }
+  }
+  return [...out];
+}
+function calleCercana(d){
+  const [x0,y0]=px(d.lo,d.la); let best=null,bd=1e9;
+  for(const c in CALLES){
+    for(const r of CALLES[c]){
+      const p=r.p;
+      for(let i=0;i<p.length-1;i++){
+        const [ax,ay]=p[i],[bx,by]=p[i+1];
+        const dx=bx-ax,dy=by-ay; const L=dx*dx+dy*dy||1e-12;
+        let t=((x0-ax)*dx+(y0-ay)*dy)/L; t=Math.max(0,Math.min(1,t));
+        const qx=ax+t*dx-x0, qy=ay+t*dy-y0; const dist=Math.hypot(qx,qy);
+        if(dist<bd){bd=dist;best=r.n;}
+      }
+    }
+  }
+  return best? {n:best, m:Math.round(bd*111000)} : null;
+}
+
+// ---------- MAP ----------
+const cv=$("map"), ctx=cv.getContext("2d");
+let W=0,H=0,DPR=1;
+let view={x:0,y:0,z:1}; // z: pixels per degree-scale unit; set by fit()
+const KX=Math.cos(cLa*Math.PI/180); // lon scale
+// Project lon/lat to plane units (x: lon*KX, y: -lat)
+function px(lo,la){return [(lo-cLo)*KX, -(la-cLa)];}
+let baseScale=1;
+function fit(){
+  const spanX=(maxLo-minLo)*KX, spanY=(maxLa-minLa);
+  const s=Math.min(W/(spanX*1.08||1), H/(spanY*1.08||1));
+  baseScale=s; view={x:0,y:0,z:1}; draw();
+}
+function toScreen(lo,la){const [x,y]=px(lo,la);return [W/2+(x-view.x)*baseScale*view.z, H/2+(y-view.y)*baseScale*view.z];}
+function resize(){
+  const r=cv.parentElement.getBoundingClientRect();
+  DPR=window.devicePixelRatio||1; W=r.width; H=r.height;
+  cv.width=W*DPR; cv.height=H*DPR; cv.style.width=W+"px"; cv.style.height=H+"px";
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  fit();
+}
+let roadsSimpl=ROADS.map(([hw,pts])=>{const p=[];for(let i=0;i<pts.length;i+=2)p.push(px(pts[i+1],pts[i]));return {hw,p};});
+function draw(){
+  ctx.clearRect(0,0,W,H); ctx.fillStyle="#eef1f5"; ctx.fillRect(0,0,W,H);
+  // roads
+  ctx.lineCap="round"; ctx.lineJoin="round";
+  const lw={p:2.2,m:1.2};
+  const col={p:"#c9b98a",m:"#d7d1bd"};
+  for(const r of roadsSimpl){
+    if(r.p.length<2) continue;
+    ctx.strokeStyle=col[r.hw]||"#ccc"; ctx.lineWidth=(lw[r.hw]||1)*Math.max(0.6,Math.min(2,view.z*0.6));
+    ctx.beginPath();
+    let first=true;
+    for(const [x,y] of r.p){
+      const sx=W/2+(x-view.x)*baseScale*view.z, sy=H/2+(y-view.y)*baseScale*view.z;
+      if(first){ctx.moveTo(sx,sy);first=false;} else ctx.lineTo(sx,sy);
+    }
+    ctx.stroke();
+  }
+  // calles con nombre de las comunas cargadas
+  const cw={motorway:2.6,tru:2.4,pri:2.2,sec:1.8,ter:1.4,unc:1.2,res:1.0,liv:1.0,mot:1.2};
+  ctx.strokeStyle="#8a94a6";
+  if(view.z>=2.5) for(const c in CALLES){
+    for(const r of CALLES[c]){
+      if(r.p.length<2) continue;
+      ctx.lineWidth=(cw[r.hw]||1)*Math.max(0.7,Math.min(2.5,view.z*0.5));
+      ctx.beginPath();
+      for(let i=0;i<r.p.length;i++){
+        const sx=W/2+(r.p[i][0]-view.x)*baseScale*view.z, sy=H/2+(r.p[i][1]-view.y)*baseScale*view.z;
+        if(i===0) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
+      }
+      ctx.stroke();
+    }
+  }
+  // points
+  const pts=filtrado();
+  for(const d of pts){
+    if(d.la==null) continue;
+    const [sx,sy]=toScreen(d.lo,d.la);
+    if(sx<-10||sy<-10||sx>W+10||sy>H+10) continue;
+    ctx.beginPath(); ctx.arc(sx,sy,view.z>3?6:4.5,0,Math.PI*2);
+    ctx.fillStyle=COL[d.t]||"#333"; ctx.fill(); ctx.lineWidth=1.5; ctx.strokeStyle="#fff"; ctx.stroke();
+  }
+  if(selected){const [sx,sy]=toScreen(selected.lo,selected.la); ctx.beginPath(); ctx.arc(sx,sy,10,0,Math.PI*2); ctx.lineWidth=2; ctx.strokeStyle="#1f3a5f"; ctx.stroke();}
+}
+let selected=null;
+let cargaT=null;
+function zoomAt(f,cx,cy){ clearTimeout(cargaT); cargaT=setTimeout(cargarVisibles,250);
+  const old=view.z; view.z=Math.max(0.7,Math.min(60,view.z*f));
+  const k=view.z/old;
+  // keep (cx,cy) fixed
+  const wx=view.x+(cx-W/2)/(baseScale*old), wy=view.y+(cy-H/2)/(baseScale*old);
+  view.x=wx-(cx-W/2)/(baseScale*view.z); view.y=wy-(cy-H/2)/(baseScale*view.z);
+  draw();
+}
+// pointer interactions (touch + mouse)
+const ptrs=new Map(); let lastDist=0, lastMid=null, moved=false, downAt=null;
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});moved=false;downAt={x:e.offsetX,y:e.offsetY};});
+cv.addEventListener("pointermove",e=>{
+  if(!ptrs.has(e.pointerId)) return;
+  const prev=ptrs.get(e.pointerId); const cur={x:e.offsetX,y:e.offsetY}; ptrs.set(e.pointerId,cur);
+  if(ptrs.size===1){
+    const dx=cur.x-prev.x, dy=cur.y-prev.y;
+    if(Math.abs(cur.x-downAt.x)+Math.abs(cur.y-downAt.y)>6) moved=true;
+    view.x-=dx/(baseScale*view.z); view.y-=dy/(baseScale*view.z); draw(); clearTimeout(cargaT); cargaT=setTimeout(cargarVisibles,300);
+  } else if(ptrs.size===2){
+    const [a,b]=[...ptrs.values()]; const dist=Math.hypot(a.x-b.x,a.y-b.y); const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    if(lastDist>0){ zoomAt(dist/lastDist, mid.x, mid.y); }
+    if(lastMid){ view.x-=(mid.x-lastMid.x)/(baseScale*view.z); view.y-=(mid.y-lastMid.y)/(baseScale*view.z); draw(); }
+    lastDist=dist; lastMid=mid; moved=true;
+  }
+});
+function endPtr(e){
+  const wasSingle=ptrs.size===1;
+  ptrs.delete(e.pointerId);
+  if(ptrs.size<2){lastDist=0;lastMid=null;}
+  if(wasSingle && !moved && e.type==="pointerup") tap(e.offsetX,e.offsetY);
+}
+cv.addEventListener("pointerup",endPtr); cv.addEventListener("pointercancel",e=>{ptrs.delete(e.pointerId);lastDist=0;lastMid=null;});
+cv.addEventListener("wheel",e=>{e.preventDefault(); zoomAt(e.deltaY<0?1.15:1/1.15, e.offsetX, e.offsetY);},{passive:false});
+
+function tap(x,y){
+  let best=null,bd=14;
+  for(const d of filtrado()){ if(d.la==null) continue; const [sx,sy]=toScreen(d.lo,d.la); const dd=Math.hypot(sx-x,sy-y); if(dd<bd){bd=dd;best=d;} }
+  if(best){ cargarComuna(best.c).then(()=>showPop(best)); showPop(best); } else hidePop();
+}
+function showPop(d){
+  selected=d;
+  const mapa=`https://www.google.com/maps/search/?api=1&query=${d.la},${d.lo}`;
+  const waze=`https://waze.com/ul?ll=${d.la},${d.lo}&navigate=yes`;
+  const cal=calleCercana(d);
+  $("popc").innerHTML=`<span class="dot" style="background:${COL[d.t]}"></span><small>${esc(d.t)}</small>
+    <h3>${esc(d.n)}</h3><div class="meta">${esc(d.d)}</div><div class="meta"><strong>${esc(d.c)}</strong>${d.tel?' · '+esc(d.tel):''}</div>
+    <div class="meta">${cal?`Calle más cercana: <strong>${esc(cal.n)}</strong> (~${cal.m} m)`:'Sin calle cercana cargada'}</div>
+    <a href="${mapa}" target="_blank" rel="noopener">Google Maps</a><a href="${waze}" target="_blank" rel="noopener">Waze</a>${d.tel?`<a href="tel:${esc(d.tel.replace(/\s/g,''))}">Llamar</a>`:''}`;
+  $("pop").style.display="block"; draw();
+}
+function hidePop(){ selected=null; $("pop").style.display="none"; draw(); }
+$("popx").addEventListener("click",hidePop);
+$("zin").addEventListener("click",()=>zoomAt(1.5,W/2,H/2));
+$("zout").addEventListener("click",()=>zoomAt(1/1.5,W/2,H/2));
+$("zfit").addEventListener("click",fit);
+
+// ---------- LIST ----------
+function renderList(){
+  const r=filtrado();
+  $("list").innerHTML=r.slice(0,800).map(d=>`<article class="card"><span class="tag" style="background:${COL[d.t]}">${esc(d.t)}</span>
+    <h3>${esc(d.n)}</h3><div class="meta">${esc(d.d)}</div><div class="meta"><strong>${esc(d.c)}</strong>${d.tel?' · '+esc(d.tel):''}</div>
+    ${d.la!=null?`<a href="https://www.google.com/maps/search/?api=1&query=${d.la},${d.lo}" target="_blank" rel="noopener">Google Maps</a><a href="https://waze.com/ul?ll=${d.la},${d.lo}&navigate=yes" target="_blank" rel="noopener">Waze</a>`:''}</article>`).join("")
+    +(r.length>800?`<p class="meta">Mostrando 800 de ${r.length}. Afina con el buscador o la comuna.</p>`:"");
+}
+document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("on",x===b));
+  const isList=b.dataset.v==="list";
+  $("list").style.display=isList?"grid":"none";
+  $("map").style.display=isList?"none":"block";
+  $("leyenda").style.display=isList?"none":"block";
+  document.querySelector(".ctl").style.display=isList?"none":"flex";
+  if(isList) renderList(); else resize();
+}));
+
+function cargarVisibles(){ comunasVisibles().forEach(c=>cargarComuna(c)); }
+function refresh(){
+  const n=filtrado().length;
+  $("conteo").textContent=`${n} de ${DATA.length} locales · ${filtrado().filter(d=>d.la!=null).length} en mapa`;
+  if($("list").style.display==="grid") renderList(); else { cargarVisibles(); draw(); }
+}
+window.addEventListener("resize",resize);
+resize(); refresh();
+</script>
+</body>
+</html>
